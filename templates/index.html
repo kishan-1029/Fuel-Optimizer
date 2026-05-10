@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fuel Optimizer - SDE Project</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body { background-color: #f4f7f6; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        .hero-section { background: linear-gradient(135deg, #1e3c72 0%, #2a5298 100%); color: white; padding: 60px 0; margin-bottom: 30px; border-radius: 0 0 50px 50px; }
+        .card { border: none; border-radius: 15px; box-shadow: 0 10px 30px rgba(0,0,0,0.1); }
+        .btn-primary { background-color: #2a5298; border: none; padding: 12px 30px; border-radius: 10px; transition: 0.3s; }
+        .btn-primary:hover { background-color: #1e3c72; transform: translateY(-2px); }
+        .status-badge { font-size: 0.9rem; padding: 5px 15px; border-radius: 20px; }
+        .result-card { border-left: 5px solid; }
+    </style>
+</head>
+<body>
+
+<div class="hero-section text-center">
+    <h1 class="display-4 fw-bold">Fuel Optimizer</h1>
+    <p class="lead">Route smart, Save big. Professional Logistics API.</p>
+</div>
+
+<div class="container mb-5">
+    <div class="row">
+        <!-- Input Form -->
+        <div class="col-md-5">
+            <div class="card p-4 h-100">
+                <h4 class="mb-4 font-weight-bold">Calculate Route</h4>
+                <div class="mb-3">
+                    <label class="form-label fw-semibold">Start Point (Lon, Lat)</label>
+                    <input type="text" id="start" class="form-control" placeholder="-74.0060, 40.7128">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label fw-semibold">Finish Point (Lon, Lat)</label>
+                    <input type="text" id="end" class="form-control" placeholder="-87.6298, 41.8781">
+                </div>
+                <button onclick="optimize()" class="btn btn-primary w-100 fw-bold mt-2">Find Optimal Route</button>
+            </div>
+        </div>
+        
+        <!-- Results Display -->
+        <div class="col-md-7">
+            <div class="card p-4 h-100">
+                <h4 class="mb-4 d-flex justify-content-between align-items-center">
+                    Optimization Results 
+                    <span id="status" class="status-badge bg-secondary text-white">Idle</span>
+                </h4>
+                
+                <!-- Loader -->
+                <div id="loader" class="text-center d-none my-5">
+                    <div class="spinner-border text-primary" role="status"></div>
+                    <p class="mt-2 text-muted">Calculating best route...</p>
+                </div>
+
+                <!-- Dynamic Results Section -->
+                <div id="results-ui" class="d-none">
+                    <!-- Summary Cards -->
+                    <div class="row g-3 mb-4">
+                        <div class="col-6">
+                            <div class="p-3 rounded bg-light result-card" style="border-color: #0d6efd;">
+                                <small class="text-uppercase text-muted fw-bold d-block">Distance</small>
+                                <span id="res-distance" class="h4 fw-bold mb-0">0 Miles</span>
+                            </div>
+                        </div>
+                        <div class="col-6">
+                            <div class="p-3 rounded bg-light result-card" style="border-color: #198754;">
+                                <small class="text-uppercase text-muted fw-bold d-block">Total Cost</small>
+                                <span id="res-cost" class="h4 fw-bold mb-0">$0.00</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Fuel Stops Table -->
+                    <div class="border rounded overflow-hidden">
+                        <table class="table table-hover mb-0">
+                            <thead class="table-dark">
+                                <tr>
+                                    <th>Stop Name</th>
+                                    <th>Location</th>
+                                    <th class="text-end">Price</th>
+                                </tr>
+                            </thead>
+                            <tbody id="fuel-stops-body">
+                                <!-- Data will be injected here -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Initial/Error Message -->
+                <div id="placeholder-text" class="text-center text-muted my-5">
+                    <p class="font-italic">Enter coordinates to see the optimized fuel route.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+async function optimize() {
+    const startVal = document.getElementById('start').value.split(',').map(s => parseFloat(s.trim()));
+    const endVal = document.getElementById('end').value.split(',').map(s => parseFloat(s.trim()));
+    
+    const status = document.getElementById('status');
+    const loader = document.getElementById('loader');
+    const resultsUI = document.getElementById('results-ui');
+    const placeholder = document.getElementById('placeholder-text');
+    
+    const fuelStopsBody = document.getElementById('fuel-stops-body');
+    const resDistance = document.getElementById('res-distance');
+    const resCost = document.getElementById('res-cost');
+
+    if(startVal.length < 2 || isNaN(startVal[0]) || endVal.length < 2 || isNaN(endVal[0])) {
+        alert("Please enter valid coordinates like: -74.0060, 40.7128");
+        return;
+    }
+
+    // UI Reset
+    loader.classList.remove('d-none');
+    resultsUI.classList.add('d-none');
+    placeholder.classList.add('d-none');
+    status.innerText = "Processing...";
+    status.className = "status-badge bg-warning text-dark";
+
+    try {
+        const response = await fetch("/api/optimize-route/", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ start: startVal, finish: endVal })
+        });
+        
+        if (!response.ok) throw new Error('API Error');
+        
+        const data = await response.json();
+
+        // Data Update
+        resDistance.innerText = `${data.distance_miles} Miles`;
+        resCost.innerText = `$${data.total_cost.toFixed(2)}`;
+
+        fuelStopsBody.innerHTML = data.fuel_stops.map(stop => `
+            <tr>
+                <td class="fw-bold text-primary">${stop.truckstop}</td>
+                <td class="small text-muted">${stop.address}, ${stop.city}, ${stop.state}</td>
+                <td class="text-end fw-bold text-success">$${stop.price.toFixed(2)}</td>
+            </tr>
+        `).join('');
+
+        // Show Results
+        status.innerText = "Success";
+        status.className = "status-badge bg-success text-white";
+        resultsUI.classList.remove('d-none');
+
+    } catch (err) {
+        status.innerText = "Error";
+        status.className = "status-badge bg-danger text-white";
+        placeholder.innerHTML = `<span class="text-danger">Failed to fetch data. Please check your backend server.</span>`;
+        placeholder.classList.remove('d-none');
+    } finally {
+        loader.classList.add('d-none');
+    }
+}
+</script>
+
+</body>
+</html>
